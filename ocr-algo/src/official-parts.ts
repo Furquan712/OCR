@@ -2,7 +2,7 @@
  * Official polling-station names from the ECI portal's part list (data/parts/<STATE>-<AC>.json,
  * written by ../eci_parts.py). The cover prints the station name in Hindi and the pipeline
  * transliterates it; when the portal's English name for the part is on file it wins, so the
- * row store shows "I.T.I. BHAWAN SECTOR-11 NOIDA ROOM NO 1" rather than a transliteration guess.
+ * rowstore shows "I.T.I. BHAWAN SECTOR-11 NOIDA ROOM NO 1" rather than a transliteration guess.
  *
  * A list that is not on file is fetched from the portal before a folder is OCR'd (ensureOfficialParts);
  * its public list endpoints work from the servers too, only the PDF CDN blocks them. If the portal

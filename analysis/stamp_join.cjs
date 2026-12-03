@@ -1,8 +1,8 @@
 // Joins the stamp-scan outputs (one JSON line per card: page, idx, band, residBand, black) to the
-// row store rows of the same roll and writes booth-level aggregates into data/gbn_stats.json
-// under `stamp[<ac>]`. A card is joined by (part, page, position in reading order): the row store
+// rowstore rows of the same roll and writes booth-level aggregates into data/gbn_stats.json
+// under `stamp[<ac>]`. A card is joined by (part, page, position in reading order): the rowstore
 // rows of a page sorted by serial number are the cards of that page in order.
-// Usage: NODE_PATH=<row store node_modules> node stamp_join.cjs <scan_root> [--write]
+// Usage: NODE_PATH=<rowstore node_modules> node stamp_join.cjs <scan_root> [--write]
 //   <scan_root>/63-Jewar/*.jsonl, <scan_root>/61-Noida/*.jsonl, <scan_root>/62-Dadri/*.jsonl
 const fs = require("node:fs"), path = require("node:path");
 const { MongoClient } = require("mongodb");
@@ -71,7 +71,7 @@ async function fetchByParts(v, key, parts, opts, chunk = 20) {
         }
       }
     }
-    // what the stamped rows look like in the row store, and whether the same EPIC was added elsewhere in the AC
+    // what the stamped rows look like in the rowstore, and whether the same EPIC was added elsewhere in the AC
     const epics = stampedRows.map((r) => r.epicNo).filter(Boolean);
     const twins = await v.find({ key, source: "main", epicNo: { $in: epics } }, { projection: { epicNo: 1, partNo: 1, actionStatus: 1, age: 1 } }).toArray();
     const twinByEpic = new Map();

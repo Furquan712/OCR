@@ -55,10 +55,10 @@ function addCommonOptions(cmd: Command): Command {
     .option("--force", "ignore cached results and re-OCR")
     .option("--no-learn", "do not read or update the cross-PDF Hindi name memory (data/learned/hi-names.json)")
     .option("--bom", "write a UTF-8 BOM at the start of the CSV (Excel-friendly)")
-    .option("--push", "after each PDF, push its rows into the row store (needs INGEST_URL and INGEST_TOKEN in .env; or OCR_PUSH=true)")
+    .option("--push", "after each PDF, push its rows into the rowstore (needs INGEST_URL and INGEST_TOKEN in .env; or OCR_PUSH=true)")
     .option("--force-push", "with --push: re-send PDFs already recorded in data/pushed.json")
-    .option("--push-bulk", "with run --push: send the whole folder as one upload the row store queues; it REPLACES the roll, so the folder must be complete")
-    .option("--no-csv", "with --push: do not write a part's CSV once the row store has accepted it (kept if the push failed or was skipped)")
+    .option("--push-bulk", "with run --push: send the whole folder as one upload the rowstore queues; it REPLACES the roll, so the folder must be complete")
+    .option("--no-csv", "with --push: do not write a part's CSV once the rowstore has accepted it (kept if the push failed or was skipped)")
     .option("--dry-run", "list PDFs and planned output; no rendering or model calls");
 }
 
@@ -70,7 +70,7 @@ addCommonOptions(program.command("run").description("process every PDF in a cons
 
 addCommonOptions(
   program.command("watch")
-    .description("keep processing every <State>/<AC folder> under a raw-data root: new or changed PDFs are OCR'd (finished ones are cached) and, with --push, land in the row store without any upload")
+    .description("keep processing every <State>/<AC folder> under a raw-data root: new or changed PDFs are OCR'd (finished ones are cached) and, with --push, land in the rowstore without any upload")
     .argument("[root]", "raw-data root holding <State>/<AC No>-<AC Name>-<Year>-<Draft|Final>/ folders", "raw-data")
     .option("--interval <seconds>", "seconds between scans (default 120)", (v) => Number(v), 120)
     .option("--once", "scan every folder once and exit (e.g. from cron)"),
@@ -261,7 +261,7 @@ async function runCommand(folder: string, opts: CliOverrides): Promise<number> {
   log.info("run", `${pdfs.length} PDFs; engine ${cfg.engine}${cfg.engine === "local" ? " (tesseract + algorithms, no model, no API)" : `; backend ${cfg.backend}; provider ${cfg.provider}/${cfg.model}`}; ${cfg.engine === "llm" ? `mode ${cfg.mode}` : `local min conf ${cfg.localMinConf}`}; dpi ${cfg.dpi}; pdf concurrency ${cfg.pdfConcurrency}; page concurrency ${cfg.pageConcurrency}${cfg.engine === "local" ? "" : `; ocr concurrency ${cfg.ocrConcurrency}`}`);
 
   // Before any OCR: fetch the official part list if it is missing, and refuse a folder whose AC
-  // name is not the portal's name for that AC number, so a wrong folder never reaches the row store.
+  // name is not the portal's name for that AC number, so a wrong folder never reaches the rowstore.
   const fileInfo = parseErollFilename(pdfs[0]);
   if (fileInfo?.stateCode && fileInfo.acNo) {
     const official = await ensureOfficialParts(fileInfo.stateCode, fileInfo.acNo, log);
@@ -370,7 +370,7 @@ async function runCommand(folder: string, opts: CliOverrides): Promise<number> {
     const unread = results.length - items.length;
     if (unread) {
       pushFailed = results.length;
-      agg.warnings.push(`whole-roll push not started: ${unread} PDF(s) failed, and it would drop their parts from the row store`);
+      agg.warnings.push(`whole-roll push not started: ${unread} PDF(s) failed, and it would drop their parts from the rowstore`);
     } else {
       const o = await pushRoll(push, c, items, log);
       bulkOk = o.ok;
@@ -385,18 +385,18 @@ async function runCommand(folder: string, opts: CliOverrides): Promise<number> {
   for (const r of results) {
     if (r.status !== "ok") continue;
     const m = mergedByFile.get(r.file) ?? mergeResults([r], c, tpl, cfg, log);
-    // With --no-csv the row store is the record: a part's CSV is written only when its rows did
-    // NOT reach the row store (push failed, or nothing could be pushed), so no data is ever lost.
-    let inRow store = false;
-    if (push && opts.pushBulk) inRow store = bulkOk;
+    // With --no-csv the rowstore is the record: a part's CSV is written only when its rows did
+    // NOT reach the rowstore (push failed, or nothing could be pushed), so no data is ever lost.
+    let inRowstore = false;
+    if (push && opts.pushBulk) inRowstore = bulkOk;
     else if (push) {
       const o = await pushPdf(push, c, r, m.rows, log);
       if (o.pushed) pushed++;
       else if (/failed/.test(o.reason)) { pushFailed++; agg.warnings.push(o.reason); }
       else { pushSkipped++; log.info("push", o.reason); }
-      inRow store = o.pushed || /already pushed/.test(o.reason);
+      inRowstore = o.pushed || /already pushed/.test(o.reason);
     }
-    if (inRow store && opts.csv === false) {
+    if (inRowstore && opts.csv === false) {
       csvSkipped++;
       agg.rowsIn += m.stats.rowsIn;
       agg.rowsOut += m.stats.rowsOut;
@@ -423,7 +423,7 @@ async function runCommand(folder: string, opts: CliOverrides): Promise<number> {
     agg.warnings.push(...m.stats.warnings);
   }
   for (const w of agg.warnings) log.warn("check", w);
-  if (push) log.info("push", `row store: ${pushed} PDF(s) pushed, ${pushSkipped} unchanged, ${pushFailed} failed${csvSkipped ? `; ${csvSkipped} CSV(s) not written (--no-csv)` : ""}`);
+  if (push) log.info("push", `rowstore: ${pushed} PDF(s) pushed, ${pushSkipped} unchanged, ${pushFailed} failed${csvSkipped ? `; ${csvSkipped} CSV(s) not written (--no-csv)` : ""}`);
   const merged = { stats: agg };
 
   const summary = buildSummary(c, acDir, results, cachedFiles, merged.stats, startedAt, { provider: cfg.engine === "local" ? "local" : cfg.provider, model: cfg.engine === "local" ? "tesseract" : cfg.model, template: tpl.name });

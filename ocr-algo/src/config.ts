@@ -102,9 +102,9 @@ export interface CliOverrides {
   dryRun?: boolean;
   bom?: boolean;
   threshold?: number;
-  /** --push: send each finished PDF's rows to the row store (INGEST_URL + INGEST_TOKEN). */
+  /** --push: send each finished PDF's rows to the rowstore (INGEST_URL + INGEST_TOKEN). */
   push?: boolean;
-  /** --force-push: re-send PDFs the push ledger says are already on the row store. */
+  /** --force-push: re-send PDFs the push ledger says are already on the rowstore. */
   forcePush?: boolean;
   pushBulk?: boolean;
   /** false from --no-csv */
