@@ -1,0 +1,12 @@
+node_modules/
+dist/
+tmp/
+tmp-*/
+cache/
+output/
+raw-*/
+.env
+*.log
+data/learned/
+data/pushed*.json
+.DS_Store
