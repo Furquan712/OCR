@@ -24,7 +24,7 @@ import type { ConstituencyInfo, OutputRow, PdfResult } from "./types.js";
 import { errMsg, sleep } from "./util.js";
 
 export interface PushConfig {
-  url: string; // dashboard origin, e.g. https://brahmastra.example.com
+  url: string; // dashboard origin, e.g. https://dashboard.example.com
   token: string;
   /** Rows per chunk request (the dashboard caps a request at 10,000 rows / ~4.5 MB). */
   batchRows: number;
@@ -54,7 +54,7 @@ export function pushConfigFromEnv(projectRoot: string, o: { push?: boolean; forc
   };
 }
 
-/** The voter shape the dashboard's ingest coerces (see Brahmastra_Dashboard/src/lib/eroll-parse.ts coerceVoter). */
+/** The voter shape the dashboard's ingest coerces (see the dashboard's coerceVoter). */
 export interface DashboardVoter {
   partNo: string; epicNo: string; nameEg: string; nameHi: string;
   relationTypeEg: string; relationTypeHi: string; relationNameEg: string; relationNameHi: string;
