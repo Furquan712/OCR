@@ -63,3 +63,7 @@ rows.
 On Uttar Pradesh rolls the first letter of some EPIC series is dropped and a following `0` read as
 `O` (for example `ZYH0…` read as `YHO0…`), and house numbers of the form `B-nnn` are read as
 `8-nnn`. The synthetic page reproduces both; they are in the crop and whitelist of those two passes.
+
+## Licence
+
+MIT. See `LICENSE`.
