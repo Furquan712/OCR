@@ -1,7 +1,7 @@
 /**
- * Pushes a finished PDF's rows straight into the dashboard's ERoll store, so nobody has to
- * upload the CSV by hand. Uses the dashboard's staged ingest API (/api/eroll/upload) with a
- * bearer token (EROLL_INGEST_TOKEN on the dashboard = DASHBOARD_INGEST_TOKEN here):
+ * Pushes a finished PDF's rows straight into the row store's ERoll store, so nobody has to
+ * upload the CSV by hand. Uses the row store's staged ingest API (/api/eroll/upload) with a
+ * bearer token (EROLL_INGEST_TOKEN on the row store = INGEST_TOKEN here):
  *
  *   begin-part  clears the rows this PDF produced last time (same part + source), nothing else
  *   parts       the part's cover metadata (main roll only; a supplement knows little about its part)
@@ -9,11 +9,11 @@
  *   finish      recomputes the roll's summary counts
  *
  * `run --push-bulk` sends a whole folder as ONE upload instead (pushRoll): begin (replaces the
- * whole roll), parts, chunks, then a finish the dashboard queues, polled with "status" until done.
+ * whole roll), parts, chunks, then a finish the row store queues, polled with "status" until done.
  *
  * One PDF = one "source" ("main", or "supplement-2"), so a supplement pushed later never wipes the
  * main roll and a re-OCR of the main roll never wipes the supplements. Pushed PDFs are remembered
- * in data/pushed.json (per dashboard URL + PDF hash + rows hash); an unchanged PDF is not re-sent
+ * in data/pushed.json (per row store URL + PDF hash + rows hash); an unchanged PDF is not re-sent
  * unless --force-push.
  */
 import fs from "node:fs";
@@ -24,9 +24,9 @@ import type { ConstituencyInfo, OutputRow, PdfResult } from "./types.js";
 import { errMsg, sleep } from "./util.js";
 
 export interface PushConfig {
-  url: string; // dashboard origin, e.g. https://dashboard.example.com
+  url: string; // row store origin, e.g. https://row store.example.com
   token: string;
-  /** Rows per chunk request (the dashboard caps a request at 10,000 rows / ~4.5 MB). */
+  /** Rows per chunk request (the row store caps a request at 10,000 rows / ~4.5 MB). */
   batchRows: number;
   timeoutMs: number;
   retries: number;
@@ -39,23 +39,23 @@ export interface PushConfig {
 export function pushConfigFromEnv(projectRoot: string, o: { push?: boolean; forcePush?: boolean } = {}): PushConfig | null {
   const on = o.push || ["1", "true", "yes", "on"].includes((process.env.OCR_PUSH ?? "").trim().toLowerCase());
   if (!on) return null;
-  const url = (process.env.DASHBOARD_URL ?? "").trim().replace(/\/+$/, "");
-  const token = (process.env.DASHBOARD_INGEST_TOKEN ?? "").trim();
-  if (!url) throw new Error("push requested but DASHBOARD_URL is not set (e.g. https://your-dashboard.vercel.app)");
-  if (!token) throw new Error("push requested but DASHBOARD_INGEST_TOKEN is not set (the dashboard's EROLL_INGEST_TOKEN)");
+  const url = (process.env.INGEST_URL ?? "").trim().replace(/\/+$/, "");
+  const token = (process.env.INGEST_TOKEN ?? "").trim();
+  if (!url) throw new Error("push requested but INGEST_URL is not set (e.g. https://your-row store.vercel.app)");
+  if (!token) throw new Error("push requested but INGEST_TOKEN is not set (the row store's EROLL_INGEST_TOKEN)");
   const num = (k: string, d: number) => (process.env[k] && Number.isFinite(Number(process.env[k])) ? Number(process.env[k]) : d);
   return {
     url, token,
-    batchRows: Math.max(100, Math.min(10_000, num("DASHBOARD_PUSH_BATCH", 5000))),
-    timeoutMs: num("DASHBOARD_PUSH_TIMEOUT_MS", 120_000),
-    retries: num("DASHBOARD_PUSH_RETRIES", 4),
+    batchRows: Math.max(100, Math.min(10_000, num("INGEST_PUSH_BATCH", 5000))),
+    timeoutMs: num("INGEST_PUSH_TIMEOUT_MS", 120_000),
+    retries: num("INGEST_PUSH_RETRIES", 4),
     force: Boolean(o.forcePush),
     ledgerFile: process.env.OCR_PUSH_LEDGER ? path.resolve(process.env.OCR_PUSH_LEDGER) : path.join(projectRoot, "data", "pushed.json"),
   };
 }
 
-/** The voter shape the dashboard's ingest coerces (see the dashboard's coerceVoter). */
-export interface DashboardVoter {
+/** The voter shape the row store's ingest coerces (see the row store's coerceVoter). */
+export interface Row storeVoter {
   partNo: string; epicNo: string; nameEg: string; nameHi: string;
   relationTypeEg: string; relationTypeHi: string; relationNameEg: string; relationNameHi: string;
   houseNo: string; age: number | null; gender: "M" | "F" | "O" | "";
@@ -64,7 +64,7 @@ export interface DashboardVoter {
   sectionNo: string; sectionName: string; actionStatus: string; actionReason: string; supplementNo: string; source: string;
 }
 
-export interface DashboardPart {
+export interface Row storePart {
   partNo: string; psNameEg: string; psNameHi: string; psAddressEg: string; psAddressHi: string;
   mainTownVillageEg: string; mainTownVillageHi: string; wardEg: string; wardHi: string; postOfficeEg: string; postOfficeHi: string;
   policeStationEg: string; policeStationHi: string; panchayatEg: string; panchayatHi: string; blockEg: string; blockHi: string;
@@ -72,9 +72,9 @@ export interface DashboardPart {
   sections: { no: string; name: string }[];
 }
 
-export interface DashboardMeta { stateName: string; acNo: string; acName: string; year: string; type: string; fileName: string }
+export interface Row storeMeta { stateName: string; acNo: string; acName: string; year: string; type: string; fileName: string }
 
-const genderCode = (eg: string): DashboardVoter["gender"] => (/^m/i.test(eg) ? "M" : /^f/i.test(eg) ? "F" : eg ? "O" : "");
+const genderCode = (eg: string): Row storeVoter["gender"] => (/^m/i.test(eg) ? "M" : /^f/i.test(eg) ? "F" : eg ? "O" : "");
 const int = (s: string): number | null => (/^\d+$/.test(s) ? Number(s) : null);
 
 /** Source label of a PDF: "main" for the roll, "supplement-<n>" for a separately published supplement. */
@@ -83,7 +83,7 @@ export function sourceOf(r: PdfResult, c: ConstituencyInfo): string {
   return n ? `supplement-${n}` : "main";
 }
 
-export function toDashboardVoters(rows: OutputRow[], source: string): DashboardVoter[] {
+export function toRow storeVoters(rows: OutputRow[], source: string): Row storeVoter[] {
   return rows.map((r) => ({
     partNo: r.Part_no, epicNo: r.Epic_no, nameEg: r.Name_eg, nameHi: r.Name_hi,
     relationTypeEg: r.Relation_type_eg, relationTypeHi: r.Relation_type_hi, relationNameEg: r.Relation_name_eg, relationNameHi: r.Relation_name_hi,
@@ -96,8 +96,8 @@ export function toDashboardVoters(rows: OutputRow[], source: string): DashboardV
 }
 
 /** One part record per part number in the rows: the cover metadata (identical on every row) plus the sections seen. */
-export function toDashboardParts(rows: OutputRow[], r: PdfResult): DashboardPart[] {
-  const byPart = new Map<string, DashboardPart>();
+export function toRow storeParts(rows: OutputRow[], r: PdfResult): Row storePart[] {
+  const byPart = new Map<string, Row storePart>();
   for (const row of rows) {
     if (!row.Part_no) continue;
     let p = byPart.get(row.Part_no);
@@ -119,7 +119,7 @@ export function toDashboardParts(rows: OutputRow[], r: PdfResult): DashboardPart
   return [...byPart.values()];
 }
 
-export function dashboardMeta(c: ConstituencyInfo, r: PdfResult): DashboardMeta {
+export function row storeMeta(c: ConstituencyInfo, r: PdfResult): Row storeMeta {
   const cv = r.cover;
   return {
     stateName: c.state || cv?.stateEn || "",
@@ -149,7 +149,7 @@ function saveLedger(file: string, l: Ledger): void {
   fs.renameSync(file + ".tmp", file);
 }
 
-function rowsHash(voters: DashboardVoter[], parts: DashboardPart[]): string {
+function rowsHash(voters: Row storeVoter[], parts: Row storePart[]): string {
   return createHash("sha256").update(JSON.stringify([voters, parts])).digest("hex").slice(0, 24);
 }
 
@@ -200,12 +200,12 @@ export interface PushOutcome { pushed: boolean; rows: number; reason: string }
 const QUEUE_WAIT_MS = (Number(process.env.OCR_PUSH_QUEUE_WAIT_S) || 1200) * 1000;
 const QUEUE_POLL_MS = 15_000;
 
-/** Polls "status" until the dashboard's queue has finished this upload. Throws when it does not. */
-async function awaitQueuedFinish(cfg: PushConfig, meta: DashboardMeta, uploadId: string, log: Logger, label: string): Promise<Record<string, unknown>> {
+/** Polls "status" until the row store's queue has finished this upload. Throws when it does not. */
+async function awaitQueuedFinish(cfg: PushConfig, meta: Row storeMeta, uploadId: string, log: Logger, label: string): Promise<Record<string, unknown>> {
   const t0 = Date.now();
-  log.info("push", `${label}: rows received; waiting for the dashboard's queue to finish them`);
+  log.info("push", `${label}: rows received; waiting for the row store's queue to finish them`);
   for (;;) {
-    if (Date.now() - t0 > QUEUE_WAIT_MS) throw new Error(`finish: still queued on the dashboard after ${Math.round((Date.now() - t0) / 1000)}s (upload ${uploadId}); it keeps working on it`);
+    if (Date.now() - t0 > QUEUE_WAIT_MS) throw new Error(`finish: still queued on the row store after ${Math.round((Date.now() - t0) / 1000)}s (upload ${uploadId}); it keeps working on it`);
     await sleep(QUEUE_POLL_MS);
     let st: Record<string, unknown>;
     try {
@@ -216,7 +216,7 @@ async function awaitQueuedFinish(cfg: PushConfig, meta: DashboardMeta, uploadId:
       continue;
     }
     if (st.state === "done") {
-      if (!st.upload) throw new Error(`finish: the dashboard finished with no roll: ${String(st.outcome ?? "")}`);
+      if (!st.upload) throw new Error(`finish: the row store finished with no roll: ${String(st.outcome ?? "")}`);
       log.info("push", `${label}: finished by the queue after ${Math.round((Date.now() - t0) / 1000)}s`);
       return st;
     }
@@ -230,7 +230,7 @@ async function awaitQueuedFinish(cfg: PushConfig, meta: DashboardMeta, uploadId:
  * after "finish").
  */
 export async function pushPdf(cfg: PushConfig, c: ConstituencyInfo, r: PdfResult, rows: OutputRow[], log: Logger): Promise<PushOutcome> {
-  const meta = dashboardMeta(c, r);
+  const meta = row storeMeta(c, r);
   const source = sourceOf(r, c);
   const partNo = r.partNo || rows[0]?.Part_no || "";
   const label = `${r.file} (part ${partNo || "?"}, ${source})`;
@@ -239,8 +239,8 @@ export async function pushPdf(cfg: PushConfig, c: ConstituencyInfo, r: PdfResult
   }
   if (!partNo) return { pushed: false, rows: 0, reason: `${label}: part number unknown - not pushed` };
   if (rows.length === 0) return { pushed: false, rows: 0, reason: `${label}: no rows - not pushed` };
-  const voters = toDashboardVoters(rows, source);
-  const parts = source === "main" ? toDashboardParts(rows, r) : toDashboardParts(rows, r).map((p) => ({ partNo: p.partNo, sections: p.sections } as DashboardPart));
+  const voters = toRow storeVoters(rows, source);
+  const parts = source === "main" ? toRow storeParts(rows, r) : toRow storeParts(rows, r).map((p) => ({ partNo: p.partNo, sections: p.sections } as Row storePart));
   const ledger = loadLedger(cfg.ledgerFile);
   const key = `${cfg.url}|${r.hash || r.file}|${partNo}|${source}`;
   const h = rowsHash(voters, parts);
@@ -260,11 +260,11 @@ export async function pushPdf(cfg: PushConfig, c: ConstituencyInfo, r: PdfResult
     }
     let fin: Record<string, unknown>;
     try {
-      // expectRows: a chunk the dashboard stored twice (its answer was lost and the chunk resent)
+      // expectRows: a chunk the row store stored twice (its answer was lost and the chunk resent)
       // makes the finish refuse, rather than leave the part with doubled voters.
       fin = await post(cfg, { phase: "finish", ...meta, ...id, ...(id.uploadId ? { expectRows: voters.length } : {}) }, log, "finish");
     } catch (e) {
-      // The dashboard has the rows and finishes them from its queue: wait for that, rather than
+      // The row store has the rows and finishes them from its queue: wait for that, rather than
       // calling the part failed and sending it all again on the next run.
       if (!id.uploadId || !/\b409 The rows are received/.test(errMsg(e))) throw e;
       fin = await awaitQueuedFinish(cfg, meta, id.uploadId, log, label);
@@ -290,8 +290,8 @@ export interface RollOutcome { ok: boolean; pushed: number; skipped: number; rea
 const PART_BATCH = 500;
 
 /** One part record per part number across the PDFs: the main roll's cover first, section lists unioned. */
-export function mergeRollParts(lists: { source: string; parts: DashboardPart[] }[]): DashboardPart[] {
-  const byPart = new Map<string, DashboardPart>();
+export function mergeRollParts(lists: { source: string; parts: Row storePart[] }[]): Row storePart[] {
+  const byPart = new Map<string, Row storePart>();
   for (const { parts } of [...lists].sort((a, b) => Number(b.source === "main") - Number(a.source === "main"))) {
     for (const p of parts) {
       const have = byPart.get(p.partNo);
@@ -303,12 +303,12 @@ export function mergeRollParts(lists: { source: string; parts: DashboardPart[] }
   return [...byPart.values()];
 }
 
-async function queueSupported(cfg: PushConfig, meta: DashboardMeta): Promise<boolean> {
+async function queueSupported(cfg: PushConfig, meta: Row storeMeta): Promise<boolean> {
   try {
     await post(cfg, { phase: "status", ...meta, uploadId: "probe" }, { warn: () => {} } as unknown as Logger, "status");
     return true;
   } catch (e) {
-    // A dashboard with the queue does not know this upload (404); an older one does not know the phase.
+    // A row store with the queue does not know this upload (404); an older one does not know the phase.
     const msg = errMsg(e);
     if (/\b404 Upload session not found/.test(msg)) return true;
     if (/Unknown phase/.test(msg)) return false;
@@ -317,7 +317,7 @@ async function queueSupported(cfg: PushConfig, meta: DashboardMeta): Promise<boo
 }
 
 /**
- * Replaces a whole roll with the folder's PDFs in one upload. The dashboard receives every row,
+ * Replaces a whole roll with the folder's PDFs in one upload. The row store receives every row,
  * checks the count, and does the swap from its queue; this waits for it. Never throws. Everything
  * the roll holds that is not in `items` goes, so the caller passes the complete folder.
  */
@@ -329,16 +329,16 @@ export async function pushRoll(cfg: PushConfig, c: ConstituencyInfo, items: Roll
   if (!items.length) return fail("no PDFs");
 
   const prepared = items.map(({ result: r, rows }) => {
-    const meta = dashboardMeta(c, r);
+    const meta = row storeMeta(c, r);
     const source = sourceOf(r, c);
     const partNo = r.partNo || rows[0]?.Part_no || "";
-    const voters = toDashboardVoters(rows, source);
-    const parts = source === "main" ? toDashboardParts(rows, r) : toDashboardParts(rows, r).map((p) => ({ partNo: p.partNo, sections: p.sections } as DashboardPart));
+    const voters = toRow storeVoters(rows, source);
+    const parts = source === "main" ? toRow storeParts(rows, r) : toRow storeParts(rows, r).map((p) => ({ partNo: p.partNo, sections: p.sections } as Row storePart));
     return { r, meta, source, partNo, voters, parts };
   });
   const meta = prepared[0].meta;
   if (!meta.stateName || !meta.acNo || !meta.acName || !/^\d{4}$/.test(meta.year)) return fail("state / AC / year unknown (folder name or cover)");
-  const seat = (m: DashboardMeta) => `${m.stateName}|${m.acNo}|${m.year}|${m.type}`;
+  const seat = (m: Row storeMeta) => `${m.stateName}|${m.acNo}|${m.year}|${m.type}`;
   const other = prepared.find((p) => seat(p.meta) !== seat(meta));
   if (other) return fail(`${other.r.file} belongs to ${seat(other.meta)}, not ${seat(meta)}`);
   const empty = prepared.find((p) => !p.partNo || !p.voters.length);
@@ -354,14 +354,14 @@ export async function pushRoll(cfg: PushConfig, c: ConstituencyInfo, items: Roll
   const entries = prepared.map((p) => ({ key: `${cfg.url}|${p.r.hash || p.r.file}|${p.partNo}|${p.source}`, hash: rowsHash(p.voters, p.parts), rows: p.voters.length }));
   if (!cfg.force && entries.every((e) => ledger[e.key]?.rowsHash === e.hash)) return { ok: true, pushed: 0, skipped: items.length, reason: "" };
 
-  // Rows are stored in the order sent, which is the roll order the dashboard pages through.
+  // Rows are stored in the order sent, which is the roll order the row store pages through.
   prepared.sort((a, b) => Number(a.partNo) - Number(b.partNo) || a.source.localeCompare(b.source));
   const voters = prepared.flatMap((p) => p.voters);
   const parts = mergeRollParts(prepared);
   const t0 = Date.now();
   const secs = () => ((Date.now() - t0) / 1000).toFixed(0);
   try {
-    if (!(await queueSupported(cfg, meta))) return fail("this dashboard has no upload queue yet; push without --push-bulk");
+    if (!(await queueSupported(cfg, meta))) return fail("this row store has no upload queue yet; push without --push-bulk");
     const begun = await post(cfg, { phase: "begin", ...meta }, log, "begin");
     const uploadId = String(begun.uploadId ?? "");
     if (!uploadId) return fail("begin returned no uploadId");
@@ -372,19 +372,19 @@ export async function pushRoll(cfg: PushConfig, c: ConstituencyInfo, items: Roll
       if ((i + 1) % 10 === 0 || i + 1 === chunks) log.info("push", `sent ${i + 1}/${chunks} batches (${secs()}s)`);
     }
     let fin = await post(cfg, { phase: "finish", ...meta, uploadId, queue: true, expectRows: voters.length }, log, "finish");
-    log.info("push", `${voters.length} rows of ${parts.length} parts received; the dashboard is finishing the upload`);
+    log.info("push", `${voters.length} rows of ${parts.length} parts received; the row store is finishing the upload`);
     const until = Date.now() + (o.waitMs ?? 90 * 60_000);
     let last = "";
     while (!fin.upload) {
-      if (Date.now() > until) return fail(`still not finished after ${secs()}s (upload ${uploadId}); the dashboard keeps working on it`);
+      if (Date.now() > until) return fail(`still not finished after ${secs()}s (upload ${uploadId}); the row store keeps working on it`);
       await sleep(o.pollMs ?? 10_000);
       try {
         const st = await post(cfg, { phase: "status", ...meta, uploadId }, log, "status");
         if (st.state === "done") {
-          if (!st.upload) return fail(`the dashboard finished with no roll: ${String(st.outcome ?? "")}`);
+          if (!st.upload) return fail(`the row store finished with no roll: ${String(st.outcome ?? "")}`);
           fin = st;
         } else if (st.state !== "finishing") return fail(`upload ${String(st.state)}: ${String(st.outcome ?? "")}`);
-        else if (st.error && st.error !== last) log.warn("push", `dashboard reports: ${(last = String(st.error))}`);
+        else if (st.error && st.error !== last) log.warn("push", `row store reports: ${(last = String(st.error))}`);
       } catch (e) {
         // The swap carries on whether or not this question got through.
         log.warn("push", errMsg(e));

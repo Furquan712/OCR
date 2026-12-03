@@ -1,4 +1,4 @@
-// Rebuilds data/gbn_stats.json (every number in the paper) from the dashboard's rows in one pass.
+// Rebuilds data/gbn_stats.json (every number in the paper) from the row store's rows in one pass.
 // Replaces the ad-hoc gbn_stats.cjs … gbn_stats4.cjs sequence. Reads rows per chunk of parts (Atlas
 // times out on one large find), keeps only the fields it needs, and computes all booth-level aggregates
 // in memory. Rows with actionStatus "deleted" (cards printed with the DELETED stamp, final build) are
@@ -6,7 +6,7 @@
 // existed, the pixel-scan outputs under analysis/stampscan/<ac-folder> are joined by page position
 // and the matched cards are treated the same way (recorded as deletedSource: "scan-join").
 // Also computes the cross-constituency EPIC analysis (crossAc) used in Section 8.4.
-// Usage: NODE_PATH=<dashboard node_modules> node gbn_stats_build.cjs [--dry]
+// Usage: NODE_PATH=<row store node_modules> node gbn_stats_build.cjs [--dry]
 // Preserves press, benchmark, translit, scaling, stamp, jewarRun and per-AC bytes from the existing file.
 const fs = require("node:fs"), path = require("node:path");
 const { MongoClient } = require("mongodb");

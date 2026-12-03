@@ -1,8 +1,8 @@
-// Measures (and with --write, applies to the dashboard) a repair of EPIC series prefixes misread by Tesseract:
+// Measures (and with --write, applies to the row store) a repair of EPIC series prefixes misread by Tesseract:
 // the 300-card benchmark showed Noida's ZYH series read as YHO/YHS and Dadri's NDT as NOT. A prefix is repaired
 // when it holds < 0.5% of a constituency's current-format EPICs, is within one letter edit of a prefix holding
 // > 2%, and the repaired number has seven digits (six-digit reads with a swallowed leading 0 are counted separately).
-// Usage: NODE_PATH=<dashboard node_modules> node epic_series_repair.cjs [--write]
+// Usage: NODE_PATH=<row store node_modules> node epic_series_repair.cjs [--write]
 const fs = require("node:fs"), path = require("node:path"), { MongoClient } = require("mongodb");
 const env = { MONGO_URI: process.env.MONGO_URI, MONGO_DB: process.env.MONGO_DB }; // database of extracted rows: set MONGO_URI (and MONGO_DB) in the environment
 const edit1 = (a, b) => { if (a === b) return false; if (a.length === b.length) return [...a].filter((ch, i) => ch !== b[i]).length === 1; const [s, l] = a.length < b.length ? [a, b] : [b, a]; if (l.length - s.length !== 1) return false; for (let i = 0; i <= s.length; i++) if (l.slice(0, i) + l.slice(i + 1) === s) return true; return false; };

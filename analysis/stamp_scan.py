@@ -2,7 +2,7 @@
 
 For every card page: render at DPI, cut the 3x10 card grid (template geometry, row-major),
 compute the eroded mid-grey ink fraction of the card body (the stamp is grey, the text is black),
-and OCR the serial box (digits + legend letters) so the card can be joined to the dashboard row.
+and OCR the serial box (digits + legend letters) so the card can be joined to the row store row.
 Writes one JSON line per card to <out>/<pdfname>.jsonl. Usage:
   python3 -I stamp_scan.py <pdf_dir> <out_dir> [--dpi 200] [--workers 8] [--only part[,part...]] [--pages a-b]
 """
